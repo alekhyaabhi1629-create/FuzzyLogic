@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Activity x:Class="Main" xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:s="clr-namespace:System;assembly=mscorlib" xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib" xmlns:ui="http://schemas.uipath.com/workflow/activities" mc:Ignorable="sap">
+  <Sequence DisplayName="Main Sequence">
+    <ui:InvokeCode DisplayName="Fuzzy-match vendors (InvokeCode)" Language="VB">
+      <ui:InvokeCode.Code>
+<![CDATA[
+' End-to-end fuzzy vendor matching. No arguments required; paths are relative to the project folder.
+Dim srcPath As String = System.IO.Path.Combine(Environment.CurrentDirectory, "uipath-fuzzy-vendor-match", "vendors_source.txt")
+Dim tgtPath As String = System.IO.Path.Combine(Environment.CurrentDirectory, "uipath-fuzzy-vendor-match", "vendors_target.txt")
+Dim outPath As String = System.IO.Path.Combine(Environment.CurrentDirectory, "uipath-fuzzy-vendor-match", "results.csv")
+
+Dim srcLines = System.IO.File.ReadAllLines(srcPath).Where(Function(s) Not String.IsNullOrWhiteSpace(s)).Select(Function(s) s.Trim()).ToArray()
+Dim tgtLines = System.IO.File.ReadAllLines(tgtPath).Where(Function(s) Not String.IsNullOrWhiteSpace(s)).Select(Function(s) s.Trim()).ToArray()
+
+Dim results As New System.Collections.Generic.List(Of String)()
+
+For Each s In srcLines
+    Dim bestScore As Double = -1.0
+    Dim bestMatch As String = String.Empty
+    For Each t In tgtLines
+        Dim a As String = If(s, String.Empty).ToLower()
+        Dim b As String = If(t, String.Empty).ToLower()
+        Dim n As Integer = a.Length
+        Dim m As Integer = b.Length
+        Dim distance As Integer = 0
+        If n = 0 Then
+            distance = m
+        ElseIf m = 0 Then
+            distance = n
+        Else
+            Dim d(n, m) As Integer
+            For i As Integer = 0 To n
+                d(i, 0) = i
+            Next
+            For j As Integer = 0 To m
+                d(0, j) = j
+            Next
+            For i As Integer = 1 To n
+                For j As Integer = 1 To m
+                    Dim cost As Integer = If(a(i - 1) = b(j - 1), 0, 1)
+                    d(i, j) = Math.Min(Math.Min(d(i - 1, j) + 1, d(i, j - 1) + 1), d(i - 1, j - 1) + cost)
+                Next
+            Next
+            distance = d(n, m)
+        End If
+
+        Dim similarity As Double = If(Math.Max(a.Length, b.Length) = 0, 1.0, 1.0 - (CDbl(distance) / CDbl(Math.Max(a.Length, b.Length))))
+        If similarity > bestScore Then
+            bestScore = similarity
+            bestMatch = t
+        End If
+    Next
+
+    ' sanitize commas in vendor names to keep CSV simple
+    Dim srcSafe = If(s Is Nothing, "", s).Replace(",", " ")
+    Dim matchSafe = If(bestMatch Is Nothing, "", bestMatch).Replace(",", " ")
+    results.Add(String.Format("{0},{1},{2:F4}", srcSafe, matchSafe, bestScore))
+Next
+
+System.IO.File.WriteAllLines(outPath, results)
+]]>
+      </ui:InvokeCode.Code>
+    </ui:InvokeCode>
+  </Sequence>
+</Activity>
