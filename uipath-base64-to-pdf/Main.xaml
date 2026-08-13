@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Activity x:Class="Main" xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:s="clr-namespace:System;assembly=mscorlib" xmlns:scg="clr-namespace:System.Collections.Generic;assembly=mscorlib" xmlns:ui="http://schemas.uipath.com/workflow/activities" mc:Ignorable="sap">
+  <Sequence DisplayName="Main Sequence">
+    <ui:InvokeCode DisplayName="Base64 file to standard PDF (InvokeCode)" Language="VB">
+      <ui:InvokeCode.Code>
+<![CDATA[
+' End-to-end Base64 -> PDF conversion. No arguments required; paths are relative to the project folder.
+' Swap b64Path / pdfPath for your own file names, or use invoke_code.vb to pass them in as arguments.
+Dim b64Path As String = System.IO.Path.Combine(Environment.CurrentDirectory, "uipath-base64-to-pdf", "sample_base64.txt")
+Dim pdfPath As String = System.IO.Path.Combine(Environment.CurrentDirectory, "uipath-base64-to-pdf", "sample_output.pdf")
+
+Dim raw As String = System.IO.File.ReadAllText(b64Path).Trim()
+If raw.Length = 0 Then
+    Throw New InvalidOperationException("Base64 file is empty: " & b64Path)
+End If
+
+' Drop a data URI prefix, e.g. "data:application/pdf;base64,JVBERi0xLj..."
+Dim marker As Integer = raw.IndexOf("base64,", StringComparison.OrdinalIgnoreCase)
+If marker >= 0 AndAlso raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase) Then
+    raw = raw.Substring(marker + 7)
+End If
+
+' Strip line breaks, spaces and quotes left over from files, JSON payloads or copy/paste
+Dim sb As New System.Text.StringBuilder(raw.Length)
+For Each ch As Char In raw
+    If Not Char.IsWhiteSpace(ch) AndAlso ch <> """"c Then
+        sb.Append(ch)
+    End If
+Next
+Dim b64 As String = sb.ToString()
+
+' URL-safe Base64 (common in REST responses) -> standard alphabet, then restore padding
+b64 = b64.Replace("-"c, "+"c).Replace("_"c, "/"c).TrimEnd("="c)
+Dim remainder As Integer = b64.Length Mod 4
+If remainder = 1 Then
+    Throw New FormatException("Base64 length " & b64.Length.ToString() & " is invalid - the string looks truncated.")
+ElseIf remainder > 0 Then
+    b64 = b64.PadRight(b64.Length + (4 - remainder), "="c)
+End If
+
+Dim bytes As Byte() = Convert.FromBase64String(b64)
+If bytes.Length = 0 Then
+    Throw New InvalidOperationException("Base64 decoded to zero bytes.")
+End If
+
+' A standard PDF starts with "%PDF-"; trim any BOM or stray bytes ahead of it
+Dim head As String = System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(1024, bytes.Length))
+Dim offset As Integer = head.IndexOf("%PDF-")
+If offset < 0 Then
+    Throw New InvalidOperationException("Decoded " & bytes.Length.ToString() & " bytes but found no %PDF- header - this Base64 is not a PDF.")
+ElseIf offset > 0 Then
+    Dim trimmed(bytes.Length - offset - 1) As Byte
+    Array.Copy(bytes, offset, trimmed, 0, trimmed.Length)
+    bytes = trimmed
+End If
+
+Dim folder As String = System.IO.Path.GetDirectoryName(pdfPath)
+If Not String.IsNullOrEmpty(folder) AndAlso Not System.IO.Directory.Exists(folder) Then
+    System.IO.Directory.CreateDirectory(folder)
+End If
+
+System.IO.File.WriteAllBytes(pdfPath, bytes)
+]]>
+      </ui:InvokeCode.Code>
+    </ui:InvokeCode>
+    <ui:LogMessage DisplayName="Log result" Level="Info" Message="[&quot;Base64 converted to PDF: &quot; + System.IO.Path.Combine(Environment.CurrentDirectory, &quot;uipath-base64-to-pdf&quot;, &quot;sample_output.pdf&quot;)]" />
+  </Sequence>
+</Activity>
